@@ -1,10 +1,10 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="100%" height="100%">
 <title>Repo Viewer</title>
-<style>
+
+<style><![CDATA[
   :root {
     --bg: #ffffff; --panel: #f6f8fa; --border: #d0d7de; --text: #1f2328;
     --muted: #656d76; --accent: #0969da; --accent-bg: #ddf4ff; --code-bg: #f6f8fa;
@@ -15,11 +15,12 @@
       --muted: #8d96a0; --accent: #4493f8; --accent-bg: #121d2f; --code-bg: #161b22;
     }
   }
+  svg { display: block; background: var(--bg); }
   * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
-  body {
+  .app {
+    width: 100%; height: 100%; display: flex; overflow: hidden;
+    background: var(--bg); color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    background: var(--bg); color: var(--text); display: flex;
   }
   #sidebar {
     width: 290px; min-width: 220px; background: var(--panel);
@@ -57,62 +58,75 @@
   }
   .tbtn:hover { border-color: var(--accent); color: var(--accent); }
   #content { flex: 1; overflow: auto; position: relative; }
-  #content iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+  #content iframe { width: 100%; height: 100%; border: 0; background: #fff; display: block; }
   #content pre {
     margin: 0; padding: 16px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     white-space: pre-wrap; word-break: break-word; background: var(--code-bg); min-height: 100%;
   }
   #content img, #content video { max-width: 100%; display: block; margin: 20px auto; }
   #content audio { display: block; margin: 40px auto; }
-  .markdown { max-width: 860px; margin: 0 auto; padding: 24px; line-height: 1.6; }
-  .markdown pre { border-radius: 6px; min-height: 0; }
-  .markdown code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 90%; }
-  .markdown img { max-width: 100%; }
-  .markdown table { border-collapse: collapse; }
-  .markdown th, .markdown td { border: 1px solid var(--border); padding: 6px 12px; }
   .msg { padding: 40px 20px; text-align: center; color: var(--muted); }
   .msg.error { color: #cf222e; }
   @media (max-width: 700px) {
-    body { flex-direction: column; }
+    .app { flex-direction: column; }
     #sidebar { width: 100%; height: 38%; border-right: 0; border-bottom: 1px solid var(--border); }
     #main { height: 62%; }
   }
-</style>
-</head>
-<body>
+]]></style>
 
-<aside id="sidebar">
-  <header>
-    <div id="repoName">Loading…</div>
-    <div id="repoMeta"></div>
-    <input id="search" type="search" placeholder="Filter files…" autocomplete="off">
-  </header>
-  <div id="fileList"></div>
-</aside>
-
-<main id="main">
-  <div id="toolbar">
-    <div id="title">Select a file</div>
-    <button class="tbtn" id="toggleBtn" style="display:none"></button>
-    <a class="tbtn" id="rawLink" style="display:none" target="_blank" rel="noopener">Open raw</a>
+<foreignObject x="0" y="0" width="100%" height="100%">
+  <div xmlns="http://www.w3.org/1999/xhtml" class="app">
+    <aside id="sidebar">
+      <header>
+        <div id="repoName">Loading…</div>
+        <div id="repoMeta"></div>
+        <input id="search" type="search" placeholder="Filter files…" autocomplete="off"/>
+      </header>
+      <div id="fileList"></div>
+    </aside>
+    <main id="main">
+      <div id="toolbar">
+        <div id="title">Select a file</div>
+        <button class="tbtn" id="toggleBtn" style="display:none"></button>
+        <a class="tbtn" id="rawLink" style="display:none" target="_blank" rel="noopener">Open raw</a>
+      </div>
+      <div id="content"><div class="msg">Pick a file from the list to view it.</div></div>
+    </main>
   </div>
-  <div id="content"><div class="msg">Pick a file from the list to view it.</div></div>
-</main>
+</foreignObject>
 
-<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
-<script>
+<script href="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"
+        xlink:href="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"/>
+
+<script><![CDATA[
 /* ---------- OPTIONAL CONFIG ----------
-   Leave blank to auto-detect from the URL this page is loaded from.
-   Or set them manually, or pass ?user=...&repo=...&ref=... in the URL. */
+   Leave blank to auto-detect from the URL this file is loaded from.
+   Or set manually, or pass ?user=...&repo=...&ref=... in the URL. */
 const CONFIG = { user: "", repo: "", ref: "" };
 
 const IMG = ["png","jpg","jpeg","gif","webp","svg","ico","bmp","avif"];
 const VIDEO = ["mp4","webm","ogv","mov"];
 const AUDIO = ["mp3","wav","ogg","m4a","flac"];
-const HIDDEN = ["index.html"]; // files not shown in the sidebar
+const HIDDEN = ["index.svg", "index.html"];
+const XHTML = "http://www.w3.org/1999/xhtml";
 
-const $ = id => document.getElementById(id);
+const $ = id => document.querySelector("#" + id);
 let repo = {}, files = [], currentPath = null, currentText = "", showSource = false;
+
+/* Build XHTML elements (innerHTML is strict XML in SVG documents, so avoid it) */
+function h(tag, props = {}, ...kids) {
+  const el = document.createElementNS(XHTML, tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") el.setAttribute("class", v);
+    else if (k === "text") el.textContent = v;
+    else if (k.startsWith("on")) el[k] = v;
+    else el.setAttribute(k, v);
+  }
+  kids.forEach(c => el.append(c));
+  return el;
+}
+const setContent = (...nodes) => $("content").replaceChildren(...nodes);
+const msg = (text, error) => h("div", { class: "msg" + (error ? " error" : ""), text });
 
 function detectRepo() {
   const q = new URLSearchParams(location.search);
@@ -120,18 +134,16 @@ function detectRepo() {
   let name = q.get("repo") || CONFIG.repo;
   let ref  = q.get("ref")  || CONFIG.ref;
   if (!user || !name) {
-    const h = location.hostname;
+    const host = location.hostname;
     const parts = location.pathname.split("/").filter(Boolean);
-    if (h.endsWith("jsdelivr.net") && parts[0] === "gh") {
+    if (host.endsWith("jsdelivr.net") && parts[0] === "gh") {
       user = parts[1];
       [name, ref] = (parts[2] || "").split("@");
-    } else if (h.endsWith("githack.com")) {
+    } else if (host.endsWith("githack.com") || host === "raw.githubusercontent.com") {
       [user, name, ref] = parts;
-    } else if (h === "raw.githubusercontent.com") {
-      [user, name, ref] = parts;
-    } else if (h.endsWith(".github.io")) {
-      user = h.split(".")[0];
-      name = parts[0] || h;
+    } else if (host.endsWith(".github.io")) {
+      user = host.split(".")[0];
+      name = parts[0] || host;
     }
   }
   return { user, name, ref };
@@ -142,13 +154,12 @@ const ext = p => (p.split(".").pop() || "").toLowerCase();
 const fileUrl = p => `https://cdn.jsdelivr.net/gh/${repo.user}/${repo.name}@${repo.ref}/${encPath(p)}`;
 
 async function loadFileList() {
-  const { user, name } = repo;
   const candidates = [repo.ref, "main", "master"].filter((v, i, a) => v && a.indexOf(v) === i);
   let lastErr;
   for (const ref of candidates) {
     try {
-      const res = await fetch(`https://data.jsdelivr.com/v1/package/gh/${user}/${name}@${ref}/flat`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await fetch(`https://data.jsdelivr.com/v1/package/gh/${repo.user}/${repo.name}@${ref}/flat`);
+      if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
       repo.ref = ref;
       return data.files.map(f => ({ path: f.name.replace(/^\//, ""), size: f.size }));
@@ -171,90 +182,98 @@ function icon(path) {
 
 function renderList(filter = "") {
   const list = $("fileList");
-  list.innerHTML = "";
   const f = filter.trim().toLowerCase();
   const shown = files.filter(x => !f || x.path.toLowerCase().includes(f));
-  if (!shown.length) { list.innerHTML = '<div class="msg">No files found.</div>'; return; }
+  if (!shown.length) { list.replaceChildren(msg("No files found.")); return; }
 
+  const nodes = [];
   let lastDir = null;
   shown.forEach(file => {
     const i = file.path.lastIndexOf("/");
     const dir = i === -1 ? "" : file.path.slice(0, i);
     const base = i === -1 ? file.path : file.path.slice(i + 1);
     if (dir !== lastDir) {
-      if (dir) { const h = document.createElement("div"); h.className = "folder"; h.textContent = "📁 " + dir; list.appendChild(h); }
+      if (dir) nodes.push(h("div", { class: "folder", text: "📁 " + dir }));
       lastDir = dir;
     }
-    const b = document.createElement("button");
-    b.className = "file-btn" + (file.path === currentPath ? " active" : "");
-    b.dataset.path = file.path;
-    b.title = file.path;
-    b.innerHTML = `<span>${icon(file.path)}</span><span class="name"></span>`;
-    b.querySelector(".name").textContent = base;
-    b.onclick = () => openFile(file.path);
-    list.appendChild(b);
+    nodes.push(h("button", {
+      class: "file-btn" + (file.path === currentPath ? " active" : ""),
+      "data-path": file.path,
+      title: file.path,
+      onclick: () => openFile(file.path)
+    }, h("span", { text: icon(file.path) }), h("span", { class: "name", text: base })));
   });
+  list.replaceChildren(...nodes);
 }
 
 async function openFile(path) {
   currentPath = path;
   showSource = false;
   history.replaceState(null, "", "#" + encodeURIComponent(path));
-  document.querySelectorAll(".file-btn").forEach(b => b.classList.toggle("active", b.dataset.path === path));
+  document.querySelectorAll(".file-btn").forEach(b =>
+    b.classList.toggle("active", b.getAttribute("data-path") === path));
 
-  const url = fileUrl(path), e = ext(path), content = $("content");
+  const url = fileUrl(path), e = ext(path);
   $("title").textContent = path;
-  $("rawLink").href = url; $("rawLink").style.display = "";
+  const raw = $("rawLink"); raw.setAttribute("href", url); raw.style.display = "";
   $("toggleBtn").style.display = "none";
-  content.innerHTML = '<div class="msg">Loading…</div>';
+  setContent(msg("Loading…"));
 
   try {
-    if (IMG.includes(e)) { content.innerHTML = `<img src="${url}" alt="">`; return; }
-    if (VIDEO.includes(e)) { content.innerHTML = `<video src="${url}" controls></video>`; return; }
-    if (AUDIO.includes(e)) { content.innerHTML = `<audio src="${url}" controls></audio>`; return; }
-    if (e === "pdf") { content.innerHTML = `<iframe src="${url}"></iframe>`; return; }
+    if (IMG.includes(e))   { setContent(h("img",   { src: url, alt: "" })); return; }
+    if (VIDEO.includes(e)) { setContent(h("video", { src: url, controls: "controls" })); return; }
+    if (AUDIO.includes(e)) { setContent(h("audio", { src: url, controls: "controls" })); return; }
+    if (e === "pdf")       { setContent(h("iframe", { src: url })); return; }
 
     const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error("HTTP " + res.status);
     currentText = await res.text();
     if (currentText.includes("\u0000")) {
-      content.innerHTML = '<div class="msg">This looks like a binary file. Use “Open raw” to download it.</div>';
+      setContent(msg("This looks like a binary file. Use “Open raw” to download it."));
       return;
     }
-    const canRender = ["html","htm","md","markdown"].includes(e) && (e.startsWith("h") || window.marked);
-    if (canRender) {
-      const t = $("toggleBtn"); t.style.display = "";
+    const isHtml = ["html","htm"].includes(e);
+    const isMd = ["md","markdown"].includes(e);
+    if (isHtml || isMd) {
+      const t = $("toggleBtn");
+      t.style.display = "";
       t.onclick = () => { showSource = !showSource; draw(e, url); };
     }
     draw(e, url);
   } catch (err) {
-    content.innerHTML = `<div class="msg error">Failed to load file: ${err.message}</div>`;
+    setContent(msg("Failed to load file: " + err.message, true));
   }
 }
 
+const MD_STYLE = `
+  body{max-width:860px;margin:0 auto;padding:24px;line-height:1.6;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1f2328;background:#fff}
+  pre{background:#f6f8fa;padding:12px;border-radius:6px;overflow:auto}
+  code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:90%}
+  img{max-width:100%} table{border-collapse:collapse}
+  th,td{border:1px solid #d0d7de;padding:6px 12px} a{color:#0969da}
+  blockquote{margin:0;padding-left:1em;border-left:4px solid #d0d7de;color:#656d76}
+  @media (prefers-color-scheme: dark){
+    body{background:#0d1117;color:#e6edf3} pre{background:#161b22}
+    th,td{border-color:#30363d} a{color:#4493f8} blockquote{border-color:#30363d;color:#8d96a0}
+  }`;
+
 function draw(e, url) {
-  const content = $("content"), t = $("toggleBtn");
   const isHtml = ["html","htm"].includes(e), isMd = ["md","markdown"].includes(e);
-  t.textContent = showSource ? "Show rendered" : "Show source";
+  $("toggleBtn").textContent = showSource ? "Show rendered" : "Show source";
+  const base = url.slice(0, url.lastIndexOf("/") + 1);
+
   if (!showSource && isHtml) {
-    const base = url.slice(0, url.lastIndexOf("/") + 1);
-    const html = /<head[^>]*>/i.test(currentText)
-      ? currentText.replace(/<head[^>]*>/i, m => `${m}<base href="${base}">`)
-      : `<base href="${base}">` + currentText;
-    content.innerHTML = "";
-    const f = document.createElement("iframe");
-    f.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-modals");
-    f.srcdoc = html;
-    content.appendChild(f);
-  } else if (!showSource && isMd) {
-    const div = document.createElement("div");
-    div.className = "markdown";
-    div.innerHTML = marked.parse(currentText);
-    content.innerHTML = ""; content.appendChild(div);
+    const doc = /<head[^>]*>/i.test(currentText)
+      ? currentText.replace(/<head[^>]*>/i, m => m + '<base href="' + base + '">')
+      : '<base href="' + base + '">' + currentText;
+    setContent(h("iframe", { sandbox: "allow-scripts allow-forms allow-popups allow-modals", srcdoc: doc }));
+  } else if (!showSource && isMd && window.marked) {
+    const doc = '<!DOCTYPE html><html><head><meta charset="utf-8"/><base href="' + base +
+      '" target="_blank"/><style>' + MD_STYLE + '</style></head><body>' +
+      window.marked.parse(currentText) + '</body></html>';
+    setContent(h("iframe", { sandbox: "allow-popups", srcdoc: doc }));
   } else {
-    const pre = document.createElement("pre");
-    pre.textContent = currentText;
-    content.innerHTML = ""; content.appendChild(pre);
+    setContent(h("pre", { text: currentText }));
   }
 }
 
@@ -262,24 +281,23 @@ async function init() {
   repo = detectRepo();
   if (!repo.user || !repo.name) {
     $("repoName").textContent = "Repo not detected";
-    $("fileList").innerHTML = '<div class="msg error">Set <code>CONFIG</code> in the script, or add <code>?user=NAME&repo=REPO</code> to the URL.</div>';
+    $("fileList").replaceChildren(msg("Set CONFIG in the script, or add ?user=NAME&repo=REPO to the URL.", true));
     return;
   }
-  $("repoName").textContent = `${repo.user}/${repo.name}`;
+  $("repoName").textContent = repo.user + "/" + repo.name;
   try {
     const all = await loadFileList();
     files = all.filter(f => !HIDDEN.includes(f.path)).sort((a, b) => a.path.localeCompare(b.path));
-    $("repoMeta").textContent = `${files.length} file${files.length === 1 ? "" : "s"} · ${repo.ref}`;
+    $("repoMeta").textContent = files.length + " file" + (files.length === 1 ? "" : "s") + " · " + repo.ref;
     renderList();
     const initial = decodeURIComponent(location.hash.slice(1));
     if (initial && files.some(f => f.path === initial)) openFile(initial);
   } catch (err) {
-    $("fileList").innerHTML = `<div class="msg error">Could not load files: ${err.message}</div>`;
+    $("fileList").replaceChildren(msg("Could not load files: " + err.message, true));
   }
 }
 
 $("search").addEventListener("input", e => renderList(e.target.value));
 init();
-</script>
-</body>
-</html>
+]]></script>
+</svg>
