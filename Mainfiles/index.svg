@@ -13,7 +13,7 @@
         <div id="repoMeta"></div>
         <input id="search" type="search" placeholder="Filter files…" autocomplete="off"/>
       </header>
-      <div id="fileList"></div>
+      <div id="fileList"><div class="msg">If this message stays, viewer.js did not run.</div></div>
     </aside>
     <main id="main">
       <div id="toolbar">
