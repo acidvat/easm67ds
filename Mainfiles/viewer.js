@@ -47,16 +47,15 @@ const Loader = (() => {
   const TITLE_FAIL  = "Couldn’t load the files";
 
   const CSS = `
-    .app { position: relative; }
     .ms-overlay { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 50; display: none;
       flex-direction: column; align-items: center; gap: 10px; padding: 16px 14px 12px; overflow: auto;
-      background: var(--bg); color: var(--text); }
+      background: rgba(0, 0, 0, .62); color: var(--text); }
     .ms-title { font-size: 18px; font-weight: 700; text-align: center; line-height: 1.3; max-width: 560px; }
     .ms-ready { display: none; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;
-      padding: 8px 12px; border-radius: 8px; border: 1px solid #2da44e; background: var(--accent-bg); font-size: 14px; }
-    .tbtn.ms-go { background: #2da44e; border-color: #2da44e; color: #fff; font-size: 14px; font-weight: 600; padding: 7px 16px; }
-    .tbtn.ms-go:hover { color: #fff; filter: brightness(1.1); }
-    .ms-error { display: none; max-width: 560px; text-align: center; color: #cf222e; font-size: 13px; line-height: 1.5; }
+      padding: 8px 12px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent-bg); font-size: 14px; }
+    .tbtn.ms-go { background: var(--accent); border-color: var(--accent); color: #000; font-size: 14px; font-weight: 700; padding: 7px 16px; }
+    .tbtn.ms-go:hover { color: #000; filter: brightness(1.12); }
+    .ms-error { display: none; max-width: 560px; text-align: center; color: var(--danger); font-size: 13px; line-height: 1.5; }
     .ms-actions { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
     .ms-hint { font-size: 12px; color: var(--muted); text-align: center; }
     .ms-wrap { flex: 1; min-height: 260px; width: 100%; display: flex; justify-content: center; }
@@ -93,7 +92,7 @@ const Loader = (() => {
     const hint = h("div", { class: "ms-hint", text: "Click to dig. Right-click to flag a mine." });
     const wrap = h("div", { class: "ms-wrap" });
     overlay  = h("div", { class: "ms-overlay" }, titleEl, readyBox, errBox, hint, wrap);
-    $("app").appendChild(overlay);
+    $("body").appendChild(overlay);
 
     try { createMinesweeper(wrap); }
     catch (e) { wrap.append(msg("Minesweeper couldn’t start: " + e.message, true)); }
@@ -320,6 +319,228 @@ function createMinesweeper(parent) {
 }
 
 /* ======================================================================
+   Binary rain background (green 1s and 0s)
+   ====================================================================== */
+function startRain(canvas) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const FONT = 16;
+  const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let w = 0, hgt = 0, cols = 0, drops = [], last = 0;
+  const bit = () => (Math.random() < 0.5 ? "0" : "1");
+
+  function resize() {
+    w = canvas.clientWidth; hgt = canvas.clientHeight;
+    if (!w || !hgt) return;
+    canvas.width = w; canvas.height = hgt;
+    cols = Math.ceil(w / FONT);
+    drops = Array.from({ length: cols }, () => Math.random() * -40);
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, hgt);
+    ctx.font = FONT + "px ui-monospace, Menlo, Consolas, monospace";
+    if (still) drawStill();
+  }
+  function drawStill() {   // reduced-motion: one quiet frame instead of animation
+    ctx.fillStyle = "rgba(0,255,65,.16)";
+    for (let i = 0; i < cols * 14; i++) ctx.fillText(bit(), Math.floor(Math.random() * cols) * FONT, Math.random() * hgt);
+  }
+  function frame(t) {
+    requestAnimationFrame(frame);
+    if (still || document.hidden || !w || t - last < 55) return;
+    last = t;
+    ctx.fillStyle = "rgba(0,0,0,.085)";   // fades older digits into trails
+    ctx.fillRect(0, 0, w, hgt);
+    for (let i = 0; i < cols; i++) {
+      const y = drops[i] * FONT;
+      if (y > 0) {
+        ctx.fillStyle = Math.random() < 0.08 ? "#c9ffd4" : "#00ff41";
+        ctx.fillText(bit(), i * FONT, y);
+      }
+      if (y > hgt && Math.random() > 0.975) drops[i] = 0;
+      drops[i] += 1;
+    }
+  }
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas);
+  window.addEventListener("resize", resize);
+  requestAnimationFrame(() => { resize(); requestAnimationFrame(frame); });
+}
+
+/* ======================================================================
+   Cloaking: about:blank / Blob URL / data:text
+   The viewer is placed inside an iframe on a page with the chosen kind of
+   address. The iframe URL carries ?cloak=<type> so the viewer knows it is
+   cloaked and can show the status box.
+   ====================================================================== */
+const Cloak = (() => {
+  const TYPES = {
+    about: { label: "about:blank", text: "Opens the viewer inside an about:blank page, so the address bar reads about:blank. It opens in a new tab and replaces this one." },
+    blob:  { label: "Blob URL",    text: "Switches this tab to a blob: address that your browser generates on the fly." },
+    data:  { label: "data:text",   text: "Switches this tab to a data:text/html address. Most browsers block this, so you may need to paste the address in yourself." }
+  };
+  const esc = s => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+  function detect() {
+    let framed = false;
+    try { framed = window.top !== window.self; } catch (_) { framed = true; }
+    if (!framed) return null;
+    const p = new URLSearchParams(location.search).get("cloak");
+    if (p && TYPES[p]) return p;
+    try {   // same-origin parents can be recognised by their protocol
+      const proto = window.top.location.protocol;
+      if (proto === "blob:") return "blob";
+      if (proto === "about:") return "about";
+    } catch (_) {}
+    return null;
+  }
+
+  const active = detect();
+  let menu, tabBtn, titleInput, noteEl, optBtns = [];
+
+  const frameSrc = key => { const u = new URL(location.href); u.searchParams.set("cloak", key); return u.href; };
+  const pageHtml = (src, title) =>
+    '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    "<title>" + esc(title) + "</title><style>html,body{margin:0;height:100%;background:#000}" +
+    "iframe{display:block;border:0;width:100%;height:100%}</style></head><body>" +
+    '<iframe src="' + esc(src) + '" allow="fullscreen; clipboard-write" allowfullscreen></iframe></body></html>';
+
+  function setNote(text, isErr) {
+    noteEl.className = "cm-note" + (isErr ? " err" : "");
+    noteEl.replaceChildren(document.createTextNode(text || ""));
+  }
+
+  /* If this page is still here shortly after, the browser refused to navigate */
+  function watchNavigation(onStuck) {
+    let left = false;
+    const mark = () => { left = true; };
+    window.addEventListener("pagehide", mark, { once: true });
+    window.addEventListener("beforeunload", mark, { once: true });
+    setTimeout(() => { if (!left) onStuck(); }, 1200);
+  }
+
+  function openBlob(html) {
+    const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    setNote("Switching this tab to a blob: address…");
+    watchNavigation(() => setNote("Your browser didn’t switch to the blob: address.", true));
+    location.assign(url);
+  }
+
+  function openAbout(title, src) {
+    /* A page can’t turn its own tab into about:blank and fill it, so the
+       blank page opens in a new tab and this tab is then closed or blanked.
+       The page is built with DOM calls (not document.write), which keeps its
+       address as plain about:blank. */
+    const w = window.open("about:blank", "_blank");
+    if (!w) { setNote("Pop-up blocked. Allow pop-ups for this site, then try again.", true); return; }
+    const d = w.document;
+    d.title = title;
+    const st = d.createElement("style");
+    st.textContent = "html,body{margin:0;height:100%;background:#000}iframe{display:block;border:0;width:100%;height:100%}";
+    d.head.appendChild(st);
+    const fr = d.createElement("iframe");
+    fr.setAttribute("allow", "fullscreen; clipboard-write");
+    fr.setAttribute("allowfullscreen", "");
+    fr.src = src;
+    d.body.appendChild(fr);
+    setNote("Opened in a new about:blank tab. This tab is being closed.");
+    setTimeout(() => {
+      try { window.close(); } catch (_) {}
+      setTimeout(() => location.replace("about:blank"), 250);   // if the browser won’t close it
+    }, 450);
+  }
+
+  function copyText(text, btn, input) {
+    const done = () => { btn.textContent = "Copied"; setTimeout(() => { btn.textContent = "Copy"; }, 1500); };
+    const old = () => { try { input.select(); if (document.execCommand("copy")) done(); } catch (_) {} };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, old);
+    else old();
+  }
+
+  function dataFallback(url) {
+    const input = h("input", { class: "cm-input", type: "text", readonly: "readonly", value: url, "aria-label": "data: address" });
+    const copy = h("button", { class: "tbtn", text: "Copy" });
+    copy.onclick = () => copyText(url, copy, input);
+    noteEl.className = "cm-note";
+    noteEl.replaceChildren(
+      h("div", { text: "Browsers block a page from switching its own tab to a data: address, so nothing changed. Copy the address below, paste it into the address bar and press Enter." }),
+      h("div", { class: "cm-copy" }, input, copy));
+    copyText(url, copy, input);
+  }
+
+  function openData(html) {
+    const url = "data:text/html;charset=utf-8," + encodeURIComponent(html);
+    setNote("Trying the data: address…");
+    watchNavigation(() => dataFallback(url));
+    location.href = url;
+  }
+
+  function startCloak(key) {
+    if (active) return;
+    setNote("");
+    const title = titleInput.value.trim() || document.title || "Repo Viewer";
+    let src;
+    try { src = frameSrc(key); }
+    catch (e) { setNote("Couldn’t build the cloak page: " + e.message, true); return; }
+    if (key === "about") openAbout(title, src);
+    else if (key === "blob") openBlob(pageHtml(src, title));
+    else openData(pageHtml(src, title));
+  }
+
+  const isOpen = () => menu.classList.contains("open");
+  function close() { menu.classList.remove("open"); tabBtn.setAttribute("aria-expanded", "false"); }
+  function toggle() {
+    const open = !isOpen();
+    menu.classList.toggle("open", open);
+    tabBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  function mount(topbar) {
+    tabBtn = h("button", { class: "tab", id: "cloakTab", "aria-haspopup": "true", "aria-expanded": "false", text: "Cloaking" });
+    tabBtn.onclick = e => { e.stopPropagation(); toggle(); };
+
+    const status = h("div", { class: "cloak-status", role: "status" },
+      h("span", { class: "dot" + (active ? " on" : "") }),
+      h("span", { text: active ? "Cloaking active" : "Cloaking inactive" }));
+    if (active) status.append(h("span", { class: "cs-type", text: TYPES[active].label }));
+
+    titleInput = h("input", { class: "cm-input", type: "text", maxlength: "60",
+      placeholder: "Optional tab title, e.g. My Notes", "aria-label": "Tab title" });
+    noteEl = h("div", { class: "cm-note" });
+    optBtns = Object.keys(TYPES).map(key => {
+      const b = h("button", { class: "cm-opt", "data-type": key },
+        h("span", { class: "cm-name", text: TYPES[key].label }),
+        h("span", { class: "cm-text", text: TYPES[key].text }));
+      b.onclick = () => startCloak(key);
+      return b;
+    });
+    if (active) {
+      optBtns.forEach(b => { b.disabled = true; });
+      setNote("Cloaking is already active in this tab (" + TYPES[active].label + ").");
+    }
+
+    menu = h("div", { class: "cloak-menu", id: "cloakMenu", role: "dialog", "aria-label": "Cloaking" },
+      h("div", { class: "cm-desc", text: "Select Cloaking" }), titleInput, ...optBtns, noteEl);
+    menu.addEventListener("click", e => e.stopPropagation());
+
+    topbar.append(tabBtn, h("div", { class: "spacer" }), status, menu);
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+  }
+
+  return { mount };
+})();
+
+/* ---------- Page chrome: rain canvas + top bar, wrapped around the existing layout ---------- */
+function buildChrome() {
+  const appEl = $("app"), sidebar = $("sidebar"), main = $("main");
+  const canvas = h("canvas", { id: "rain", "aria-hidden": "true" });
+  const topbar = h("div", { class: "topbar", id: "topbar" });
+  const body = h("div", { class: "body", id: "body" });
+  body.append(sidebar, main);
+  appEl.replaceChildren(canvas, topbar, body);
+  Cloak.mount(topbar);
+  startRain(canvas);
+}
+
+/* ======================================================================
    Repo viewer
    ====================================================================== */
 function detectRepo() {
@@ -543,16 +764,12 @@ function hookLinks(iframe, base) {
 }
 
 const MD_STYLE = `
-  body{max-width:860px;margin:0 auto;padding:24px;line-height:1.6;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#1f2328;background:#fff}
-  pre{background:#f6f8fa;padding:12px;border-radius:6px;overflow:auto}
+  body{max-width:860px;margin:0 auto;padding:24px;line-height:1.6;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#cdf5d3;background:#000}
+  pre{background:#07130a;padding:12px;border-radius:6px;overflow:auto}
   code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:90%}
   img{max-width:100%} table{border-collapse:collapse}
-  th,td{border:1px solid #d0d7de;padding:6px 12px} a{color:#0969da}
-  blockquote{margin:0;padding-left:1em;border-left:4px solid #d0d7de;color:#656d76}
-  @media (prefers-color-scheme: dark){
-    body{background:#0d1117;color:#e6edf3} pre{background:#161b22}
-    th,td{border-color:#30363d} a{color:#4493f8} blockquote{border-color:#30363d;color:#8d96a0}
-  }`;
+  th,td{border:1px solid #123d1b;padding:6px 12px} a{color:#00ff41}
+  blockquote{margin:0;padding-left:1em;border-left:4px solid #123d1b;color:#6ea77a}`;
 
 function draw(e, url) {
   const isHtml = ["html","htm"].includes(e), isMd = ["md","markdown"].includes(e);
@@ -655,4 +872,5 @@ document.addEventListener("keydown", e => {
 });
 window.addEventListener("error", e => status("Script error: " + e.message));
 window.addEventListener("unhandledrejection", e => status("Error: " + (e.reason && e.reason.message || e.reason)));
+buildChrome();
 init();
