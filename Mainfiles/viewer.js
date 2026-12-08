@@ -29,6 +29,7 @@ function h(tag, props = {}, ...kids) {
 }
 const setContent = (...nodes) => $("view").replaceChildren(...nodes);
 const msg = (text, error) => h("div", { class: "msg" + (error ? " error" : ""), text });
+const status = text => { const m = $("repoMeta"); if (m) m.textContent = text; };
 const fmtSize = n => n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : n > 1024 ? Math.round(n / 1024) + " KB" : n + " B";
 
 function detectRepo() {
@@ -81,19 +82,40 @@ function media(tag, path) {
   return el;
 }
 
+/* Get the file list: jsDelivr API first, then GitHub's API. Collects every failure for display. */
 async function loadFileList() {
-  const candidates = [repo.ref, "main", "master"].filter((v, i, a) => v && a.indexOf(v) === i);
-  let lastErr;
-  for (const ref of candidates) {
+  const refs = [repo.ref, "main", "master"].filter((v, i, a) => v && a.indexOf(v) === i);
+  const errors = [];
+
+  for (const ref of refs) {
+    const url = `https://data.jsdelivr.com/v1/package/gh/${repo.user}/${repo.name}@${ref}/flat`;
     try {
-      const res = await fetch(`https://data.jsdelivr.com/v1/package/gh/${repo.user}/${repo.name}@${ref}/flat`);
+      status("Trying jsDelivr list @" + ref + "…");
+      const res = await fetch(url);
       if (!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
+      if (!data || !Array.isArray(data.files)) throw new Error("unexpected response");
       repo.ref = ref;
       return data.files.map(f => ({ path: f.name.replace(/^\//, ""), size: f.size }));
-    } catch (e) { lastErr = e; }
+    } catch (e) { errors.push("jsDelivr API @" + ref + ": " + e.message); }
   }
-  throw lastErr || new Error("Could not load file list");
+
+  for (const ref of refs) {
+    const url = `https://api.github.com/repos/${repo.user}/${repo.name}/git/trees/${encodeURIComponent(ref)}?recursive=1`;
+    try {
+      status("Trying GitHub list @" + ref + "…");
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      if (!data || !Array.isArray(data.tree)) throw new Error("unexpected response");
+      repo.ref = ref;
+      return data.tree.filter(t => t.type === "blob").map(t => ({ path: t.path, size: t.size }));
+    } catch (e) { errors.push("GitHub API @" + ref + ": " + e.message); }
+  }
+
+  const err = new Error("no source worked");
+  err.details = errors;
+  throw err;
 }
 
 function icon(path) {
@@ -113,7 +135,7 @@ function renderList(filter = "") {
   const list = $("fileList");
   const f = filter.trim().toLowerCase();
   const shown = files.filter(x => !f || x.path.toLowerCase().includes(f));
-  if (!shown.length) { list.replaceChildren(msg("No files found.")); return; }
+  if (!shown.length) { list.replaceChildren(msg(files.length ? "No files match your filter." : "No other files found in this repo.")); return; }
 
   const nodes = [];
   let lastDir = null;
@@ -288,10 +310,14 @@ async function toggleFs() {
 }
 
 async function init() {
+  status("viewer.js running…");
+  $("fileList").replaceChildren(msg("Loading files…"));
   repo = detectRepo();
   if (!repo.user || !repo.name) {
     $("repoName").textContent = "Repo not detected";
-    $("fileList").replaceChildren(msg("Set CONFIG in viewer.js, or add ?user=NAME&repo=REPO to the URL.", true));
+    $("fileList").replaceChildren(msg(
+      "Couldn’t work out the repo from this URL (" + location.hostname + location.pathname +
+      "). Set CONFIG in viewer.js, or add ?user=NAME&repo=REPO to the URL.", true));
     return;
   }
   $("repoName").textContent = repo.user + "/" + repo.name;
@@ -303,12 +329,17 @@ async function init() {
       if (da !== db) return da === "" ? -1 : db === "" ? 1 : da.localeCompare(db);
       return a.path.localeCompare(b.path);
     });
-    $("repoMeta").textContent = files.length + " file" + (files.length === 1 ? "" : "s") + " · " + repo.ref;
+    status(files.length + " file" + (files.length === 1 ? "" : "s") + " · " + repo.ref);
     renderList();
     const initial = decodeURIComponent(location.hash.slice(1));
     if (initial && files.some(f => f.path === initial)) openFile(initial);
   } catch (err) {
-    $("fileList").replaceChildren(msg("Could not load files: " + err.message, true));
+    status("failed");
+    const lines = (err.details || [err.message]).map(t => h("div", { text: t }));
+    $("fileList").replaceChildren(h("div", { class: "msg error" },
+      h("div", { text: "Could not load the file list for " + repo.user + "/" + repo.name + ":" }),
+      h("p", {}, ...lines),
+      h("p", { text: "Check the repo is public and the branch name is right." })));
   }
 }
 
@@ -323,8 +354,6 @@ document.addEventListener("keydown", e => {
   if (e.key === "f" || e.key === "F") toggleFs();
   if (e.key === "Escape" && app().classList.contains("focus")) { app().classList.remove("focus"); updateFsBtn(); }
 });
-window.addEventListener("error", e => {
-  const m = $("repoMeta");
-  if (m) m.textContent = "Script error: " + e.message;
-});
+window.addEventListener("error", e => status("Script error: " + e.message));
+window.addEventListener("unhandledrejection", e => status("Error: " + (e.reason && e.reason.message || e.reason)));
 init();
