@@ -8,7 +8,7 @@ const VIDEO = ["mp4","webm","ogv","mov"];
 const AUDIO = ["mp3","wav","ogg","m4a","flac"];
 const BINARY = ["zip","gz","tgz","tar","7z","rar","bz2","xz","exe","dll","so","dylib","bin","iso","dmg","apk","jar",
   "class","pyc","wasm","woff","woff2","ttf","otf","eot","doc","docx","xls","xlsx","ppt","pptx","psd","sqlite","db","mkv","avi"];
-const HIDDEN = ["index.svg", "index.html", "viewer.js"];
+const HIDDEN = ["index.svg", "index.html", "viewer.js", "style.css"];
 const XHTML = "http://www.w3.org/1999/xhtml";
 const MAX_TEXT = 1500000;
 
