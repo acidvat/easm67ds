@@ -21,6 +21,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
   padding: 0 12px; background: rgba(0, 0, 0, .88); border-bottom: 1px solid var(--border);
 }
 .spacer { flex: 1; }
+.tabwrap { position: relative; height: 100%; display: flex; }
 .tab {
   height: 100%; padding: 0 14px; background: transparent; border: 0; border-bottom: 2px solid transparent;
   color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer;
@@ -37,7 +38,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 .cs-type { padding-left: 8px; border-left: 1px solid var(--border); color: var(--muted); }
 
 .cloak-menu {
-  display: none; position: absolute; top: calc(100% + 6px); left: 10px; width: 350px; max-width: calc(100vw - 20px);
+  display: none; position: absolute; top: calc(100% + 6px); left: 0; width: 350px; max-width: calc(100vw - 20px);
   padding: 14px; border-radius: 10px; border: 1px solid var(--accent); background: rgba(0, 8, 2, .96);
   box-shadow: 0 8px 30px rgba(0, 255, 65, .14);
 }
@@ -60,6 +61,33 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 .cm-note.err { color: var(--danger); }
 .cm-copy { display: flex; gap: 6px; margin-top: 8px; }
 .cm-copy .cm-input { flex: 1; min-width: 0; margin: 0; }
+
+/* ---- panic key menu ---- */
+.cm-hint { font-size: 12px; line-height: 1.45; color: var(--muted); margin: -4px 0 10px; }
+.cm-note + .cm-hint { margin-top: 10px; }
+.cm-label { font-size: 12px; font-weight: 700; margin: 12px 0 6px; }
+.pk-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.cm-keybtn {
+  flex: 1; min-width: 0; padding: 7px 10px; text-align: left; border-radius: 6px; border: 1px solid var(--border);
+  background: #000; color: var(--text); font-size: 13px; cursor: pointer;
+}
+.cm-keybtn:hover { border-color: var(--accent); }
+.cm-keybtn.rec, .tbtn.rec { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pk-chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; margin-bottom: 8px; }
+.chip {
+  padding: 3px 9px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent-bg); color: var(--accent);
+  font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.chip.empty { border: 1px dashed var(--border); background: transparent; color: var(--muted); font-family: inherit; }
+.cm-check { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0 10px; font-size: 12px; line-height: 1.4; cursor: pointer; }
+.cm-check input { margin-top: 2px; accent-color: var(--accent); }
+.cm-menu-gap { margin-top: 10px; }
+
+/* the white screen */
+#panicOverlay {
+  display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 9999;
+  background: #fff; cursor: default; outline: none;
+}
 
 /* ---- body: sidebar + main ---- */
 .body { position: relative; z-index: 1; flex: 1; min-height: 0; display: flex; }
@@ -129,5 +157,16 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
   .body { flex-direction: column; }
   #sidebar { width: 100%; min-width: 0; flex: 0 0 38%; border-right: 0; border-bottom: 1px solid var(--border); }
   #main { flex: 1; }
+  .tabwrap { position: static; }   /* menus line up with the whole top bar on narrow screens */
   .cloak-menu { left: 6px; }
+  .topbar { gap: 6px; padding: 0 8px; }
+  .tab { padding: 0 8px; }
+  .cloak-status { padding: 4px 8px; min-width: 0; }
+}
+
+/* command / code lines inside error messages */
+.code {
+  margin: 8px auto; padding: 6px 10px; max-width: 100%; text-align: left; user-select: all;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all;
+  color: var(--text); background: #000; border: 1px solid var(--border); border-radius: 6px;
 }
